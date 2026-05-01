@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Spotter – Fuel Route Optimizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  :root{
+    --bg:#0d1117;--panel:#161b22;--border:#30363d;--accent:#f78166;
+    --green:#3fb950;--blue:#58a6ff;--text:#e6edf3;--muted:#8b949e;
+    --card:#21262d;--shadow:0 8px 32px rgba(0,0,0,.5);
+  }
+  body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+  /* ── Header ── */
+  header{
+    display:flex;align-items:center;gap:12px;padding:14px 24px;
+    background:var(--panel);border-bottom:1px solid var(--border);
+    backdrop-filter:blur(10px);z-index:1000;flex-shrink:0;
+  }
+  .logo{font-size:22px;font-weight:700;background:linear-gradient(135deg,#f78166,#ff9f43);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;}
+  .logo-sub{font-size:13px;color:var(--muted);margin-left:4px;font-weight:400;}
+  header .stats-bar{margin-left:auto;display:flex;gap:20px;align-items:center;}
+  .stat-chip{
+    background:var(--card);border:1px solid var(--border);border-radius:20px;
+    padding:5px 14px;font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;
+  }
+  .stat-chip span{color:var(--text);font-weight:600;}
+
+  /* ── Layout ── */
+  .main{display:flex;flex:1;overflow:hidden;}
+  #map{flex:1;height:100%;}
+
+  /* ── Sidebar ── */
+  .sidebar{
+    width:380px;background:var(--panel);border-left:1px solid var(--border);
+    display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;
+  }
+
+  /* ── Search form ── */
+  .search-box{padding:20px;border-bottom:1px solid var(--border);}
+  .search-box h2{font-size:14px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:14px;}
+  .input-group{display:flex;flex-direction:column;gap:10px;margin-bottom:14px;}
+  .input-wrap{position:relative;}
+  .input-wrap .dot{
+    position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    width:10px;height:10px;border-radius:50%;
+  }
+  .dot.start{background:#3fb950;}
+  .dot.end{background:#f78166;}
+  .input-wrap input{
+    width:100%;background:var(--card);border:1px solid var(--border);border-radius:10px;
+    padding:10px 12px 10px 32px;color:var(--text);font-size:14px;font-family:'Inter',sans-serif;
+    transition:border-color .2s;outline:none;
+  }
+  .input-wrap input:focus{border-color:var(--blue);}
+  .input-wrap input::placeholder{color:var(--muted);}
+  .btn-route{
+    width:100%;padding:11px;background:linear-gradient(135deg,#f78166,#ff6b6b);
+    border:none;border-radius:10px;color:#fff;font-size:14px;font-weight:600;
+    cursor:pointer;transition:opacity .2s,transform .1s;font-family:'Inter',sans-serif;
+  }
+  .btn-route:hover{opacity:.9;}
+  .btn-route:active{transform:scale(.98);}
+  .btn-route:disabled{opacity:.5;cursor:not-allowed;}
+
+  /* ── Loading ── */
+  .loading{display:none;text-align:center;padding:16px;color:var(--muted);font-size:13px;}
+  .spinner{
+    display:inline-block;width:18px;height:18px;border:2px solid var(--border);
+    border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin-right:8px;vertical-align:middle;
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  /* ── Error ── */
+  .error-box{display:none;margin:0 20px 12px;padding:10px 14px;background:#2d1a1a;border:1px solid #f85149;border-radius:8px;font-size:13px;color:#f85149;}
+
+  /* ── Summary card ── */
+  .summary{display:none;padding:16px 20px;border-bottom:1px solid var(--border);}
+  .summary h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;margin-bottom:12px;}
+  .summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .sum-card{
+    background:var(--card);border:1px solid var(--border);border-radius:10px;
+    padding:12px;text-align:center;
+  }
+  .sum-card .val{font-size:20px;font-weight:700;color:var(--text);}
+  .sum-card .val.cost{color:#f78166;}
+  .sum-card .lbl{font-size:11px;color:var(--muted);margin-top:3px;}
+
+  /* ── Stops list ── */
+  .stops-header{padding:14px 20px 8px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;font-weight:600;}
+  .stops-list{flex:1;overflow-y:auto;padding:0 12px 20px;}
+  .stops-list::-webkit-scrollbar{width:4px;}
+  .stops-list::-webkit-scrollbar-track{background:transparent;}
+  .stops-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px;}
+
+  .stop-card{
+    background:var(--card);border:1px solid var(--border);border-radius:12px;
+    margin-bottom:10px;padding:14px;cursor:pointer;
+    transition:border-color .2s,transform .15s,box-shadow .2s;
+  }
+  .stop-card:hover{border-color:var(--blue);transform:translateX(-2px);box-shadow:var(--shadow);}
+  .stop-card.active{border-color:var(--accent);}
+  .stop-top{display:flex;align-items:flex-start;gap:10px;}
+  .stop-num{
+    width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#f78166,#ff9f43);
+    display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;
+    color:#fff;flex-shrink:0;
+  }
+  .stop-info{flex:1;min-width:0;}
+  .stop-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .stop-loc{font-size:11px;color:var(--muted);margin-top:2px;}
+  .stop-price{
+    font-size:16px;font-weight:700;color:#3fb950;white-space:nowrap;
+  }
+  .stop-meta{display:flex;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
+  .meta-item{font-size:11px;color:var(--muted);}
+  .meta-item span{color:var(--text);font-weight:500;}
+
+  /* ── Empty state ── */
+  .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:12px;color:var(--muted);padding:40px;}
+  .empty-icon{font-size:48px;opacity:.4;}
+  .empty p{font-size:14px;text-align:center;line-height:1.6;}
+
+  /* ── Leaflet custom markers ── */
+  .fuel-marker{
+    background:linear-gradient(135deg,#f78166,#ff9f43);
+    border:2px solid #fff;border-radius:50% 50% 50% 0;
+    transform:rotate(-45deg);box-shadow:0 3px 10px rgba(0,0,0,.4);
+  }
+  .fuel-marker-inner{
+    transform:rotate(45deg);display:flex;align-items:center;
+    justify-content:center;font-size:11px;font-weight:700;color:#fff;
+  }
+  .leaflet-popup-content-wrapper{background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);}
+  .leaflet-popup-tip{background:var(--panel);}
+  .leaflet-popup-content{color:var(--text);font-family:'Inter',sans-serif;margin:12px 16px;}
+  .popup-title{font-size:13px;font-weight:600;margin-bottom:6px;}
+  .popup-row{display:flex;justify-content:space-between;font-size:12px;margin-top:4px;}
+  .popup-row .key{color:var(--muted);}
+  .popup-row .val{font-weight:600;}
+  .popup-row .val.green{color:#3fb950;}
+  .popup-row .val.orange{color:#f78166;}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <span class="logo">⛽ Spotter</span>
+    <span class="logo-sub">Fuel Route Optimizer</span>
+  </div>
+  <div class="stats-bar" id="headerStats" style="display:none">
+    <div class="stat-chip">🗺️ Distance <span id="hDist">—</span></div>
+    <div class="stat-chip">💰 Total Cost <span id="hCost">—</span></div>
+    <div class="stat-chip">⛽ Stops <span id="hStops">—</span></div>
+  </div>
+</header>
+
+<div class="main">
+  <div id="map"></div>
+
+  <aside class="sidebar">
+    <div class="search-box">
+      <h2>Plan Your Route</h2>
+      <div class="input-group">
+        <div class="input-wrap">
+          <div class="dot start"></div>
+          <input id="startInput" type="text" placeholder="Start location (e.g. New York, NY)" value="{{ start }}"/>
+        </div>
+        <div class="input-wrap">
+          <div class="dot end"></div>
+          <input id="endInput" type="text" placeholder="End location (e.g. Los Angeles, CA)" value="{{ end }}"/>
+        </div>
+      </div>
+      <button class="btn-route" id="routeBtn" onclick="planRoute()">🔍 Find Optimal Route</button>
+      <div class="loading" id="loading"><span class="spinner"></span>Calculating optimal fuel stops…</div>
+    </div>
+
+    <div class="error-box" id="errorBox"></div>
+    <div class="summary" id="summary">
+      <h3>Trip Summary</h3>
+      <div class="summary-grid">
+        <div class="sum-card"><div class="val" id="sumDist">—</div><div class="lbl">Total Miles</div></div>
+        <div class="sum-card"><div class="val cost" id="sumCost">—</div><div class="lbl">Fuel Cost</div></div>
+        <div class="sum-card"><div class="val" id="sumStops">—</div><div class="lbl">Fuel Stops</div></div>
+        <div class="sum-card"><div class="val" id="sumHours">—</div><div class="lbl">Drive Time</div></div>
+      </div>
+    </div>
+
+    <div id="stopsHeader" class="stops-header" style="display:none">Fuel Stops</div>
+    <div id="stopsList" class="stops-list">
+      <div class="empty">
+        <div class="empty-icon">🗺️</div>
+        <p>Enter a start and end location to find the most cost-effective fuel stops along your route.</p>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+// ── Map Init ───────────────────────────────────────────────────────────────
+const map = L.map('map', { zoomControl: false }).setView([39.5, -98.35], 4);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+// Dark tile layer (CartoDB Dark Matter)
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap contributors © CARTO',
+  subdomains: 'abcd', maxZoom: 19
+}).addTo(map);
+
+// ── State ─────────────────────────────────────────────────────────────────
+let routeLayer = null;
+let markerLayer = L.layerGroup().addTo(map);
+let stopCards = [];
+
+// ── Custom icon factory ───────────────────────────────────────────────────
+function fuelIcon(num, price) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="
+      background:linear-gradient(135deg,#f78166,#ff9f43);
+      border:2px solid #fff;border-radius:12px 12px 12px 2px;
+      width:36px;height:36px;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;
+      box-shadow:0 4px 12px rgba(0,0,0,.5);cursor:pointer;
+    ">
+      <div style="font-size:10px;font-weight:700;color:#fff;line-height:1">${num}</div>
+      <div style="font-size:9px;color:rgba(255,255,255,.85);line-height:1">$${price.toFixed(2)}</div>
+    </div>`,
+    iconSize: [36, 36],
+    iconAnchor: [18, 36],
+    popupAnchor: [0, -38],
+  });
+}
+
+function endpointIcon(emoji, color) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="
+      background:${color};border:2px solid #fff;border-radius:50%;
+      width:38px;height:38px;display:flex;align-items:center;justify-content:center;
+      font-size:18px;box-shadow:0 4px 14px rgba(0,0,0,.5);
+    ">${emoji}</div>`,
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+    popupAnchor: [0, -22],
+  });
+}
+
+// ── Plan Route ────────────────────────────────────────────────────────────
+async function planRoute() {
+  const start = document.getElementById('startInput').value.trim();
+  const end = document.getElementById('endInput').value.trim();
+  if (!start || !end) { showError('Please enter both start and end locations.'); return; }
+
+  setLoading(true);
+  clearMap();
+  hideError();
+  hideResults();
+
+  try {
+    const resp = await fetch('/api/route/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+      body: JSON.stringify({ start, end })
+    });
+    const data = await resp.json();
+    if (!resp.ok) { showError(data.error || 'An error occurred.'); return; }
+    renderResults(data);
+  } catch (e) {
+    showError('Network error: ' + e.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ── Render Results ────────────────────────────────────────────────────────
+function renderResults(data) {
+  // Draw route polyline
+  const latLngs = data.route.features[0].geometry.coordinates.map(c => [c[1], c[0]]);
+  routeLayer = L.polyline(latLngs, {
+    color: '#58a6ff', weight: 4, opacity: .85,
+    dashArray: null,
+  }).addTo(map);
+
+  // Glow effect layer
+  L.polyline(latLngs, { color: '#58a6ff', weight: 10, opacity: .15 }).addTo(markerLayer);
+
+  // Start marker
+  L.marker([data.start_coords.lat, data.start_coords.lon], { icon: endpointIcon('🟢', '#3fb950') })
+    .bindPopup(`<div class="popup-title">📍 Start</div><div class="popup-row"><span class="key">Location</span><span class="val">${data.start}</span></div>`)
+    .addTo(markerLayer);
+
+  // End marker
+  L.marker([data.end_coords.lat, data.end_coords.lon], { icon: endpointIcon('🏁', '#f78166') })
+    .bindPopup(`<div class="popup-title">🏁 Destination</div><div class="popup-row"><span class="key">Location</span><span class="val">${data.end}</span></div>`)
+    .addTo(markerLayer);
+
+  // Fuel stop markers
+  stopCards = [];
+  data.fuel_stops.forEach((stop, i) => {
+    const marker = L.marker([stop.latitude, stop.longitude], { icon: fuelIcon(i + 1, stop.retail_price_per_gallon) })
+      .bindPopup(`
+        <div class="popup-title">⛽ Stop ${i + 1}: ${stop.name}</div>
+        <div class="popup-row"><span class="key">Location</span><span class="val">${stop.city}, ${stop.state}</span></div>
+        <div class="popup-row"><span class="key">Price/gal</span><span class="val green">$${stop.retail_price_per_gallon.toFixed(3)}</span></div>
+        <div class="popup-row"><span class="key">Gallons</span><span class="val">${stop.gallons_purchased.toFixed(1)} gal</span></div>
+        <div class="popup-row"><span class="key">Cost</span><span class="val orange">$${stop.cost_usd.toFixed(2)}</span></div>
+        <div class="popup-row"><span class="key">Mile</span><span class="val">${stop.distance_from_start_miles.toFixed(0)}</span></div>
+      `)
+      .addTo(markerLayer);
+    stopCards.push(marker);
+  });
+
+  map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+
+  // Summary
+  document.getElementById('sumDist').textContent = data.total_distance_miles.toFixed(0);
+  document.getElementById('sumCost').textContent = '$' + data.total_fuel_cost_usd.toFixed(2);
+  document.getElementById('sumStops').textContent = data.num_fuel_stops;
+  document.getElementById('sumHours').textContent = data.total_duration_hours.toFixed(1) + 'h';
+  document.getElementById('summary').style.display = 'block';
+
+  // Header stats
+  document.getElementById('hDist').textContent = data.total_distance_miles.toFixed(0) + ' mi';
+  document.getElementById('hCost').textContent = '$' + data.total_fuel_cost_usd.toFixed(2);
+  document.getElementById('hStops').textContent = data.num_fuel_stops;
+  document.getElementById('headerStats').style.display = 'flex';
+
+  // Stops list
+  const list = document.getElementById('stopsList');
+  list.innerHTML = '';
+  document.getElementById('stopsHeader').style.display = 'block';
+
+  data.fuel_stops.forEach((stop, i) => {
+    const card = document.createElement('div');
+    card.className = 'stop-card';
+    card.id = `stop-card-${i}`;
+    card.innerHTML = `
+      <div class="stop-top">
+        <div class="stop-num">${i + 1}</div>
+        <div class="stop-info">
+          <div class="stop-name">${stop.name}</div>
+          <div class="stop-loc">📍 ${stop.city}, ${stop.state} · Mile ${stop.distance_from_start_miles.toFixed(0)}</div>
+        </div>
+        <div class="stop-price">$${stop.retail_price_per_gallon.toFixed(3)}</div>
+      </div>
+      <div class="stop-meta">
+        <div class="meta-item">Gallons: <span>${stop.gallons_purchased.toFixed(1)}</span></div>
+        <div class="meta-item">Stop Cost: <span style="color:#f78166">$${stop.cost_usd.toFixed(2)}</span></div>
+        <div class="meta-item">Address: <span>${stop.address || 'N/A'}</span></div>
+      </div>`;
+    card.onclick = () => {
+      document.querySelectorAll('.stop-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      const m = stopCards[i];
+      map.setView(m.getLatLng(), 13, { animate: true });
+      m.openPopup();
+    };
+    list.appendChild(card);
+  });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function clearMap() {
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+  markerLayer.clearLayers();
+  stopCards = [];
+}
+
+function hideResults() {
+  document.getElementById('summary').style.display = 'none';
+  document.getElementById('stopsHeader').style.display = 'none';
+  document.getElementById('headerStats').style.display = 'none';
+  document.getElementById('stopsList').innerHTML = `
+    <div class="empty"><div class="empty-icon">🗺️</div>
+    <p>Enter a start and end location to find the most cost-effective fuel stops along your route.</p></div>`;
+}
+
+function setLoading(on) {
+  document.getElementById('loading').style.display = on ? 'block' : 'none';
+  document.getElementById('routeBtn').disabled = on;
+}
+
+function showError(msg) {
+  const el = document.getElementById('errorBox');
+  el.textContent = '⚠️ ' + msg;
+  el.style.display = 'block';
+}
+
+function hideError() { document.getElementById('errorBox').style.display = 'none'; }
+
+function getCookie(name) {
+  const val = `; ${document.cookie}`;
+  const parts = val.split(`; ${name}=`);
+  if (parts.length === 2) return parts.pop().split(';').shift();
+  return '';
+}
+
+// Allow Enter key to submit
+['startInput','endInput'].forEach(id =>
+  document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') planRoute(); })
+);
+
+// Auto-run if values pre-filled
+window.addEventListener('load', () => {
+  const s = document.getElementById('startInput').value;
+  const e = document.getElementById('endInput').value;
+  if (s && e) planRoute();
+});
+</script>
+</body>
+</html>
